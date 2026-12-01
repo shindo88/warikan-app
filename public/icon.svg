@@ -1,4 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#0f766e"/>
-  <text x="256" y="345" font-family="'Hiragino Sans','Noto Sans JP',sans-serif" font-size="250" font-weight="700" fill="#ffffff" text-anchor="middle">割</text>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14b8a6"/>
+      <stop offset="1" stop-color="#0f766e"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="110" fill="url(#bg)"/>
+  <!-- レシート -->
+  <path d="M176 116 h160 v252 l-20 14 -20 -14 -20 14 -20 -14 -20 14 -20 -14 -20 14 -20 -14 z" fill="#ffffff"/>
+  <!-- 中央のミシン目（割り勘の分割線） -->
+  <line x1="256" y1="140" x2="256" y2="344" stroke="#0f766e" stroke-width="7" stroke-dasharray="14 12" stroke-linecap="round"/>
+  <!-- 左の ¥ -->
+  <g stroke="#0f766e" stroke-width="10" stroke-linecap="round" fill="none">
+    <path d="M200 196 L216 222 L232 196"/>
+    <path d="M216 222 L216 258"/>
+    <path d="M201 234 L231 234"/>
+    <path d="M201 247 L231 247"/>
+  </g>
+  <!-- 右の ¥ -->
+  <g stroke="#0f766e" stroke-width="10" stroke-linecap="round" fill="none">
+    <path d="M280 196 L296 222 L312 196"/>
+    <path d="M296 222 L296 258"/>
+    <path d="M281 234 L311 234"/>
+    <path d="M281 247 L311 247"/>
+  </g>
 </svg>
