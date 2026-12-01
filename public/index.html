@@ -69,9 +69,17 @@
       <button class="btn" id="cg-btn">グループを作る</button>
       <div class="hint">作ると共有リンクが発行されます。リンクと合言葉をLINEなどでメンバーに送ってください。合言葉を知らない人は台帳を開けません。</div>
     </div>
+    <div class="card" id="last-card" style="display:none">
+      <h2>前回のグループ</h2>
+      <button class="btn" id="last-btn" type="button"></button>
+      <div class="hint">この端末で最後に開いたグループです。合言葉の入力なしで開けます。</div>
+    </div>
     <div class="card">
       <h2>招待された人へ</h2>
       <div class="hint">送られてきた共有リンクを開くと、そのままグループの台帳に入れます（合言葉の入力が1回だけ必要です）。</div>
+      <label>共有リンクで開く（リンクを貼り付け）</label>
+      <input type="text" id="open-link" placeholder="https://…#g=…">
+      <button class="btn btn-sub" id="open-link-btn" type="button">このリンクのグループを開く</button>
     </div>
   </div>
 
@@ -210,6 +218,11 @@ function show(view) {
 
 async function loadState() {
   STATE = await rpc('group_state', { p_group_id: GID, p_passcode: PASS });
+  try {
+    localStorage.setItem('wp-' + GID, PASS);
+    localStorage.setItem('wp-last', GID);
+    localStorage.setItem('wp-last-name', STATE.group.name || '');
+  } catch (e) {}
   render();
 }
 function balances() {
@@ -387,7 +400,7 @@ document.getElementById('cg-btn').onclick = async () => {
   try {
     GID = await rpc('create_group', { p_name: name, p_passcode: pass });
     PASS = pass;
-    sessionStorage.setItem('wp-' + GID, pass);
+    localStorage.setItem('wp-' + GID, pass);
     history.replaceState(null, '', '#g=' + GID);
     show('group');
     await loadState();
@@ -400,7 +413,7 @@ document.getElementById('pass-btn').onclick = async () => {
   PASS = document.getElementById('pass-input').value;
   try {
     await loadState();
-    sessionStorage.setItem('wp-' + GID, PASS);
+    localStorage.setItem('wp-' + GID, PASS);
     show('group');
   } catch (err) { showErr(err.message); }
 };
@@ -588,7 +601,7 @@ if ('serviceWorker' in navigator) {
   const m = location.hash.match(/g=([0-9a-f-]{36})/i);
   if (m) {
     GID = m[1];
-    const saved = sessionStorage.getItem('wp-' + GID);
+    const saved = localStorage.getItem('wp-' + GID);
     if (saved) {
       PASS = saved;
       loadState().then(() => show('group')).catch(() => show('pass'));
@@ -597,6 +610,24 @@ if ('serviceWorker' in navigator) {
     }
   } else {
     show('home');
+    // 前回のグループがあれば「開く」ボタンを出す
+    const last = localStorage.getItem('wp-last');
+    if (last) {
+      const card = document.getElementById('last-card');
+      const btn = document.getElementById('last-btn');
+      const name = localStorage.getItem('wp-last-name') || '前回のグループ';
+      btn.textContent = '「' + name + '」を開く';
+      card.style.display = 'block';
+      btn.onclick = () => { location.hash = '#g=' + last; location.reload(); };
+    }
+    // 共有リンクを貼って開く
+    document.getElementById('open-link-btn').onclick = () => {
+      const v = document.getElementById('open-link').value;
+      const mm = v.match(/g=([0-9a-f-]{36})/i);
+      if (!mm) { showErr('リンクの形式が違うようです。共有リンク全体を貼ってください。'); return; }
+      location.hash = '#g=' + mm[1];
+      location.reload();
+    };
   }
 })();
 </script>
