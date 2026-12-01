@@ -105,6 +105,13 @@
     <!-- 記録 -->
     <div id="pane-exp">
       <div class="card">
+        <h2>音声で入力</h2>
+        <div class="hint">例：「飲み会、田中が8000円払った」「タクシー代1200円、佐藤と鈴木だけで」<br>聞き取った内容は下のフォームに入ります。保存前に確認・修正できます。</div>
+        <button class="btn" id="v-btn" type="button">音声で入力する</button>
+        <div class="hint" id="v-status"></div>
+        <div class="m" id="v-text" style="white-space:pre-wrap"></div>
+      </div>
+      <div class="card">
         <h2 id="exp-form-title">立て替えを追加</h2>
         <label>内容</label>
         <input type="text" id="ex-title" placeholder="例：昼ごはん">
@@ -454,6 +461,118 @@ document.getElementById('copy-btn').onclick = async () => {
   try { await navigator.clipboard.writeText(v); alert('共有リンクをコピーしました'); }
   catch { document.getElementById('share-url').select(); document.execCommand('copy'); }
 };
+
+// ===== 音声入力 =====
+function parseVoice(text) {
+  const t = text.replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0)).replace(/\s+/g, '');
+  const members = STATE ? STATE.members : [];
+  // 金額（「1万2000円」「8000円」に対応）
+  let amount = null, amountStr = '';
+  let m = t.match(/(\d[\d,]*)万(\d[\d,]*)?円?/);
+  if (m) {
+    amount = parseInt(m[1].replace(/,/g, ''), 10) * 10000 + (m[2] ? parseInt(m[2].replace(/,/g, ''), 10) : 0);
+    amountStr = m[0];
+  } else {
+    m = t.match(/(\d[\d,]*)円/);
+    if (m) { amount = parseInt(m[1].replace(/,/g, ''), 10); amountStr = m[0]; }
+  }
+  // 払った人（名前に「が」「の」などが続く人を優先。名前は全出現をチェック）
+  let payer = null;
+  for (const mb of members) {
+    let idx = t.indexOf(mb.name);
+    while (idx >= 0) {
+      if (/^(が|の|さん|は|払|立て|たて)/.test(t.slice(idx + mb.name.length))) { payer = mb; break; }
+      idx = t.indexOf(mb.name, idx + 1);
+    }
+    if (payer) break;
+  }
+  if (!payer) {
+    for (const mb of members) {
+      if (t.includes(mb.name + '払') || t.includes(mb.name + '立て')) { payer = mb; break; }
+    }
+  }
+  // 割り勘の対象
+  const mentioned = members.filter(mb => t.includes(mb.name));
+  let targets = members.map(mb => mb.id);
+  if (t.includes('以外')) {
+    const ex = new Set(mentioned.map(mb => mb.id));
+    if (payer) ex.delete(payer.id);
+    targets = members.filter(mb => !ex.has(mb.id)).map(mb => mb.id);
+  } else if (t.includes('だけ')) {
+    if (mentioned.length) targets = mentioned.map(mb => mb.id);
+  } else if (!t.includes('全員') && mentioned.length >= 2) {
+    const set = new Set(mentioned.map(mb => mb.id));
+    if (payer) set.add(payer.id);
+    targets = [...set];
+  }
+  // 内容（金額・名前・定型語を取り除いた残り）
+  let title = t;
+  if (amountStr) title = title.split(amountStr).join('');
+  members.forEach(mb => { title = title.split(mb.name).join(''); });
+  title = title
+    .replace(/(が|の|さん|は)?(払いました|払った|立て替えた|立て替え|たてかえた)/g, '')
+    .replace(/割り勘|わりかん|割勘|で割って|で分けて|全員分|全員|だけ|以外|記録して|追加して|お願いします|お願い|です|ます/g, '')
+    .replace(/^[、,。・\s]+|[、,。・\s]+$/g, '')
+    .replace(/[、,。・]+/g, ' ')
+    .replace(/とで/g, '').replace(/で(?=\s|$)/g, '')
+    .replace(/\s+/g, ' ').replace(/[とでにをの]+$/g, '').trim();
+  return { amount, payer, targets, title };
+}
+
+function applyVoice(text) {
+  const r = parseVoice(text);
+  if (r.amount) document.getElementById('ex-amount').value = r.amount;
+  if (r.payer) document.getElementById('ex-payer').value = r.payer.id;
+  if (r.title) document.getElementById('ex-title').value = r.title;
+  const tset = new Set(r.targets);
+  document.querySelectorAll('#ex-members .chip').forEach(c => c.classList.toggle('on', tset.has(c.dataset.id)));
+  const tnames = r.targets.map(id => memberName(id)).join('・') || 'なし';
+  document.getElementById('v-status').textContent =
+    '読み取り：払った人＝' + (r.payer ? r.payer.name : '（そのまま）') +
+    '／金額＝' + (r.amount ? r.amount.toLocaleString('ja-JP') + '円' : '（不明）') +
+    '／内容＝' + (r.title || '（空）') +
+    '／対象＝' + tnames + '。確認して「追加する」を押してください。';
+}
+
+(function setupVoice() {
+  const btn = document.getElementById('v-btn');
+  const status = document.getElementById('v-status');
+  const vtext = document.getElementById('v-text');
+  if (!btn) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    btn.disabled = true;
+    status.textContent = 'このブラウザは音声入力に対応していません。SafariまたはChromeで開いてください。';
+    return;
+  }
+  const rec = new SR();
+  rec.lang = 'ja-JP';
+  rec.interimResults = true;
+  rec.continuous = false;
+  let listening = false;
+  rec.onresult = (ev) => {
+    let interim = '', final = '';
+    for (const r of ev.results) {
+      if (r.isFinal) final += r[0].transcript; else interim += r[0].transcript;
+    }
+    vtext.textContent = final || interim;
+    if (final) applyVoice(final);
+  };
+  rec.onend = () => { listening = false; btn.textContent = '音声で入力する'; };
+  rec.onerror = (e) => {
+    status.textContent = '音声入力：' + (e.error === 'not-allowed'
+      ? 'マイクの許可が必要です。ブラウザの設定で許可してください。'
+      : e.error === 'no-speech' ? '声が聞き取れませんでした。もう一度お試しください。'
+      : 'エラー（' + e.error + '）');
+  };
+  btn.onclick = () => {
+    if (listening) { rec.stop(); return; }
+    if (!STATE || !STATE.members.length) { status.textContent = '先に「メンバー」タブでメンバーを追加してください。'; return; }
+    vtext.textContent = '';
+    status.textContent = '聞き取り中です。話してください。';
+    try { rec.start(); listening = true; btn.textContent = '聞き取り中（タップで停止）'; } catch (e) {}
+  };
+})();
 
 // Service Worker（アプリとしてインストール可能にする）
 if ('serviceWorker' in navigator) {
