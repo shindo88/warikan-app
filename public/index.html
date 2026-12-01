@@ -572,10 +572,10 @@ function applyVoice(text, withSummary) {
     return;
   }
   // 聞き取りは1回ごとに新しい認識オブジェクトを作る（前回の結果が混ざる不具合の対策）
-  let rec = null, listening = false;
-  btn.onclick = () => {
-    if (listening && rec) { rec.stop(); return; }
-    if (!STATE || !STATE.members.length) { status.textContent = '先に「メンバー」タブでメンバーを追加してください。'; return; }
+  // 状態管理：停止直後に再開すると iOS が 'aborted' を返すため、終了を待ってから再開する
+  let rec = null, listening = false, stopping = false, pendingStart = false;
+
+  function startSession() {
     vtext.textContent = '';
     status.textContent = '聞き取り中です。話してください。';
     const r = new SR();
@@ -597,11 +597,17 @@ function applyVoice(text, withSummary) {
     r.onend = () => {
       if (rec !== r) return;
       listening = false;
+      stopping = false;
       btn.textContent = '音声で入力する';
       if (finalText) applyVoice(finalText, true);
+      if (pendingStart) {
+        pendingStart = false;
+        setTimeout(() => { if (!listening && !stopping) startSession(); }, 350);
+      }
     };
     r.onerror = (e) => {
       if (rec !== r) return;
+      if (e.error === 'aborted') return; // 停止・再開に伴う正常な終了なので表示しない
       status.textContent = '音声入力：' + (e.error === 'not-allowed'
         ? 'マイクの許可が必要です。ブラウザの設定で許可してください。'
         : e.error === 'no-speech' ? '声が聞き取れませんでした。もう一度お試しください。'
@@ -609,6 +615,18 @@ function applyVoice(text, withSummary) {
     };
     try { r.start(); listening = true; btn.textContent = '聞き取り中（タップで停止）'; }
     catch (e) { status.textContent = '音声入力を開始できませんでした。もう一度お試しください。'; }
+  }
+
+  btn.onclick = () => {
+    if (listening && rec) {
+      stopping = true;
+      btn.textContent = '音声で入力する';
+      rec.stop();
+      return;
+    }
+    if (stopping) { pendingStart = true; status.textContent = '前の聞き取りを終了しています…'; return; }
+    if (!STATE || !STATE.members.length) { status.textContent = '先に「メンバー」タブでメンバーを追加してください。'; return; }
+    startSession();
   };
 })();
 
