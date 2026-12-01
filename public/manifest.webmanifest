@@ -1,0 +1,1 @@
+{"background_color":"#f6f7f9","description":"みんなで使える共有台帳。立て替えを記録して、誰が誰にいくら払えばいいか自動で計算します。","display":"standalone","icons":[{"purpose":"any","sizes":"any","src":"/icon.svg","type":"image/svg+xml"},{"purpose":"maskable","sizes":"any","src":"/icon.svg","type":"image/svg+xml"}],"name":"立て替え・割り勘","scope":"/","short_name":"わりかん","start_url":"/","theme_color":"#0f766e"}
