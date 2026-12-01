@@ -571,38 +571,44 @@ function applyVoice(text, withSummary) {
     status.textContent = 'このブラウザは音声入力に対応していません。SafariまたはChromeで開いてください。';
     return;
   }
-  const rec = new SR();
-  rec.lang = 'ja-JP';
-  rec.interimResults = true;
-  rec.continuous = false;
-  let listening = false, lastText = '';
-  rec.onresult = (ev) => {
-    let interim = '', final = '';
-    for (const r of ev.results) {
-      if (r.isFinal) final += r[0].transcript; else interim += r[0].transcript;
-    }
-    const best = final || interim;
-    vtext.textContent = best;
-    if (best) { lastText = best; applyVoice(best, !!final); }
-  };
-  rec.onend = () => {
-    listening = false;
-    btn.textContent = '音声で入力する';
-    if (lastText) applyVoice(lastText, true);
-  };
-  rec.onerror = (e) => {
-    status.textContent = '音声入力：' + (e.error === 'not-allowed'
-      ? 'マイクの許可が必要です。ブラウザの設定で許可してください。'
-      : e.error === 'no-speech' ? '声が聞き取れませんでした。もう一度お試しください。'
-      : 'エラー（' + e.error + '）');
-  };
+  // 聞き取りは1回ごとに新しい認識オブジェクトを作る（前回の結果が混ざる不具合の対策）
+  let rec = null, listening = false;
   btn.onclick = () => {
-    if (listening) { rec.stop(); return; }
+    if (listening && rec) { rec.stop(); return; }
     if (!STATE || !STATE.members.length) { status.textContent = '先に「メンバー」タブでメンバーを追加してください。'; return; }
     vtext.textContent = '';
-    lastText = '';
     status.textContent = '聞き取り中です。話してください。';
-    try { rec.start(); listening = true; btn.textContent = '聞き取り中（タップで停止）'; } catch (e) {}
+    const r = new SR();
+    rec = r;
+    r.lang = 'ja-JP';
+    r.interimResults = true;
+    r.continuous = false;
+    let finalText = '';
+    r.onresult = (ev) => {
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const res = ev.results[i];
+        if (res.isFinal) finalText += res[0].transcript; else interim += res[0].transcript;
+      }
+      const best = finalText + interim;
+      vtext.textContent = best;
+      if (best) applyVoice(best, !!finalText && !interim);
+    };
+    r.onend = () => {
+      if (rec !== r) return;
+      listening = false;
+      btn.textContent = '音声で入力する';
+      if (finalText) applyVoice(finalText, true);
+    };
+    r.onerror = (e) => {
+      if (rec !== r) return;
+      status.textContent = '音声入力：' + (e.error === 'not-allowed'
+        ? 'マイクの許可が必要です。ブラウザの設定で許可してください。'
+        : e.error === 'no-speech' ? '声が聞き取れませんでした。もう一度お試しください。'
+        : 'エラー（' + e.error + '）');
+    };
+    try { r.start(); listening = true; btn.textContent = '聞き取り中（タップで停止）'; }
+    catch (e) { status.textContent = '音声入力を開始できませんでした。もう一度お試しください。'; }
   };
 })();
 
