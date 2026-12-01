@@ -532,19 +532,21 @@ function parseVoice(text) {
   return { amount, payer, targets, title };
 }
 
-function applyVoice(text) {
+function applyVoice(text, withSummary) {
   const r = parseVoice(text);
   if (r.amount) document.getElementById('ex-amount').value = r.amount;
   if (r.payer) document.getElementById('ex-payer').value = r.payer.id;
   if (r.title) document.getElementById('ex-title').value = r.title;
   const tset = new Set(r.targets);
   document.querySelectorAll('#ex-members .chip').forEach(c => c.classList.toggle('on', tset.has(c.dataset.id)));
-  const tnames = r.targets.map(id => memberName(id)).join('・') || 'なし';
-  document.getElementById('v-status').textContent =
-    '読み取り：払った人＝' + (r.payer ? r.payer.name : '（そのまま）') +
-    '／金額＝' + (r.amount ? r.amount.toLocaleString('ja-JP') + '円' : '（不明）') +
-    '／内容＝' + (r.title || '（空）') +
-    '／対象＝' + tnames + '。確認して「追加する」を押してください。';
+  if (withSummary) {
+    const tnames = r.targets.map(id => memberName(id)).join('・') || 'なし';
+    document.getElementById('v-status').textContent =
+      '読み取り：払った人＝' + (r.payer ? r.payer.name : '（そのまま）') +
+      '／金額＝' + (r.amount ? r.amount.toLocaleString('ja-JP') + '円' : '（不明）') +
+      '／内容＝' + (r.title || '（空）') +
+      '／対象＝' + tnames + '。確認して「追加する」を押してください。';
+  }
 }
 
 (function setupVoice() {
@@ -562,16 +564,21 @@ function applyVoice(text) {
   rec.lang = 'ja-JP';
   rec.interimResults = true;
   rec.continuous = false;
-  let listening = false;
+  let listening = false, lastText = '';
   rec.onresult = (ev) => {
     let interim = '', final = '';
     for (const r of ev.results) {
       if (r.isFinal) final += r[0].transcript; else interim += r[0].transcript;
     }
-    vtext.textContent = final || interim;
-    if (final) applyVoice(final);
+    const best = final || interim;
+    vtext.textContent = best;
+    if (best) { lastText = best; applyVoice(best, !!final); }
   };
-  rec.onend = () => { listening = false; btn.textContent = '音声で入力する'; };
+  rec.onend = () => {
+    listening = false;
+    btn.textContent = '音声で入力する';
+    if (lastText) applyVoice(lastText, true);
+  };
   rec.onerror = (e) => {
     status.textContent = '音声入力：' + (e.error === 'not-allowed'
       ? 'マイクの許可が必要です。ブラウザの設定で許可してください。'
@@ -582,6 +589,7 @@ function applyVoice(text) {
     if (listening) { rec.stop(); return; }
     if (!STATE || !STATE.members.length) { status.textContent = '先に「メンバー」タブでメンバーを追加してください。'; return; }
     vtext.textContent = '';
+    lastText = '';
     status.textContent = '聞き取り中です。話してください。';
     try { rec.start(); listening = true; btn.textContent = '聞き取り中（タップで停止）'; } catch (e) {}
   };
