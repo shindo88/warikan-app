@@ -353,7 +353,18 @@ function render() {
   STATE.members.forEach(m => {
     const div = document.createElement('div');
     div.className = 'item';
-    div.textContent = m.name;
+    div.innerHTML = `<div class="row"><div>${esc(m.name)}</div>
+      <button class="btn-sub btn-small fixed">名前変更</button></div>`;
+    div.querySelector('button').onclick = async () => {
+      const name = prompt('新しい名前', m.name);
+      if (name === null) return;
+      const trimmed = name.trim();
+      if (!trimmed || trimmed === m.name) return;
+      try {
+        await rpc('rename_member', { p_group_id: GID, p_passcode: PASS, p_member_id: m.id, p_name: trimmed });
+        await loadState();
+      } catch (err) { showErr(err.message); }
+    };
     ml.appendChild(div);
   });
 }

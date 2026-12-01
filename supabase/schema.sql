@@ -138,6 +138,27 @@ begin
 end;
 $$;
 
+-- メンバーの名前変更
+create or replace function rename_member(
+  p_group_id uuid, p_passcode text, p_member_id uuid, p_name text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+begin
+  if not _check_pass(p_group_id, p_passcode) then
+    raise exception 'invalid passcode';
+  end if;
+  if coalesce(trim(p_name), '') = '' then
+    raise exception 'name required';
+  end if;
+  update members set name = trim(p_name)
+  where id = p_member_id and group_id = p_group_id;
+end;
+$$;
+
 -- 立て替え追加（均等割り。端数は member_ids の先頭から1円ずつ配る）
 create or replace function add_expense(
   p_group_id uuid, p_passcode text, p_payer_id uuid,
@@ -265,6 +286,7 @@ $$;
 grant execute on function create_group(text, text) to anon;
 grant execute on function group_state(uuid, text) to anon;
 grant execute on function add_member(uuid, text, text) to anon;
+grant execute on function rename_member(uuid, text, uuid, text) to anon;
 grant execute on function add_expense(uuid, text, uuid, text, integer, uuid[]) to anon;
 grant execute on function update_expense(uuid, text, uuid, uuid, text, integer, uuid[]) to anon;
 grant execute on function delete_expense(uuid, text, uuid) to anon;
