@@ -64,7 +64,7 @@
       <h2>新しいグループを作る</h2>
       <label>グループ名</label>
       <input type="text" id="cg-name" placeholder="例：大阪旅行">
-      <label>合言葉（4文字以上・メンバー全員で共有）</label>
+      <label>合言葉（8文字以上・メンバー全員で共有）</label>
       <input type="text" id="cg-pass" placeholder="例：osaka2026">
       <button class="btn" id="cg-btn">グループを作る</button>
       <div class="hint">作ると共有リンクが発行されます。リンクと合言葉をLINEなどでメンバーに送ってください。合言葉を知らない人は台帳を開けません。</div>
@@ -102,6 +102,8 @@
         <input type="text" id="share-url" readonly>
         <button class="btn-sub fixed" id="copy-btn">コピー</button>
       </div>
+      <div class="hint" id="weak-pass" style="display:none;color:var(--danger)"></div>
+      <div style="margin-top:10px"><button class="btn-sub btn-small" id="pass-change-btn" type="button">合言葉を変更</button></div>
     </div>
 
     <div class="tabs">
@@ -203,10 +205,36 @@ async function rpc(fn, args) {
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    const m = (data && data.message) || ('HTTP ' + res.status);
-    throw new Error(m.includes('invalid passcode') ? '合言葉が違います' : m);
+    // サーバー内部のエラー文はそのまま出さず、既知のパターンだけ日本語に変換する
+    const m = (data && data.message) || '';
+    if (m.includes('invalid passcode')) throw new Error('合言葉が違います');
+    if (m.includes('passcode must be')) throw new Error('合言葉は8文字以上にしてください');
+    if (m.includes('invalid group name')) throw new Error('グループ名は1〜50文字で入力してください');
+    throw new Error('処理できませんでした。時間をおいてお試しください');
+  }
+  // 新形式 {ok, data, error, message} に対応 (旧形式の戻り値もそのまま通す互換処理)
+  if (data && typeof data === 'object' && 'ok' in data) {
+    if (!data.ok) throw new Error(data.message || '処理できませんでした');
+    return data.data;
   }
   return data;
+}
+// 合言葉の端末保存は30日で期限切れにする
+const PASS_TTL = 30 * 24 * 60 * 60 * 1000;
+function savePass(gid, pass) {
+  try { localStorage.setItem('wp-' + gid, JSON.stringify({ p: pass, t: Date.now() })); } catch (e) {}
+}
+function readPass(gid) {
+  try {
+    const v = localStorage.getItem('wp-' + gid);
+    if (!v) return null;
+    if (v.charAt(0) === '{') {
+      const o = JSON.parse(v);
+      if (!o.p || !o.t || Date.now() - o.t > PASS_TTL) { localStorage.removeItem('wp-' + gid); return null; }
+      return o.p;
+    }
+    return v; // 旧形式 (移行用にそのまま返す。次回保存時に新形式になる)
+  } catch (e) { return null; }
 }
 const yen = n => '¥' + Number(n).toLocaleString('ja-JP');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -218,8 +246,15 @@ function show(view) {
 
 async function loadState() {
   STATE = await rpc('group_state', { p_group_id: GID, p_passcode: PASS });
+  const wp = document.getElementById('weak-pass');
+  if (wp) {
+    if (PASS && PASS.length < 8) {
+      wp.style.display = 'block';
+      wp.textContent = 'このグループの合言葉は8文字未満です。安全のため「合言葉を変更」から8文字以上に変更をおすすめします。';
+    } else { wp.style.display = 'none'; }
+  }
   try {
-    localStorage.setItem('wp-' + GID, PASS);
+    savePass(GID, PASS);
     localStorage.setItem('wp-last', GID);
     localStorage.setItem('wp-last-name', STATE.group.name || '');
   } catch (e) {}
@@ -407,11 +442,11 @@ document.getElementById('cg-btn').onclick = async () => {
   const name = document.getElementById('cg-name').value.trim();
   const pass = document.getElementById('cg-pass').value.trim();
   if (!name) return showErr('グループ名を入力してください');
-  if (pass.length < 4) return showErr('合言葉は4文字以上にしてください');
+  if (pass.length < 8) return showErr('合言葉は8文字以上にしてください');
   try {
     GID = await rpc('create_group', { p_name: name, p_passcode: pass });
     PASS = pass;
-    localStorage.setItem('wp-' + GID, pass);
+    savePass(GID, pass);
     history.replaceState(null, '', '#g=' + GID);
     show('group');
     await loadState();
@@ -424,8 +459,24 @@ document.getElementById('pass-btn').onclick = async () => {
   PASS = document.getElementById('pass-input').value;
   try {
     await loadState();
-    localStorage.setItem('wp-' + GID, PASS);
+    savePass(GID, PASS);
     show('group');
+  } catch (err) { showErr(err.message); }
+};
+
+// 合言葉の変更
+document.getElementById('pass-change-btn').onclick = async () => {
+  showErr('');
+  const np = prompt('新しい合言葉（8文字以上）');
+  if (np === null) return;
+  if (np.length < 8) return showErr('合言葉は8文字以上にしてください');
+  try {
+    await rpc('change_passcode', { p_group_id: GID, p_passcode: PASS, p_new_passcode: np });
+    PASS = np;
+    savePass(GID, PASS);
+    const wp = document.getElementById('weak-pass');
+    if (wp) wp.style.display = 'none';
+    alert('合言葉を変更しました。メンバーにも新しい合言葉を伝えてください（古い合言葉では開けなくなります）');
   } catch (err) { showErr(err.message); }
 };
 
@@ -644,7 +695,7 @@ if ('serviceWorker' in navigator) {
   const m = location.hash.match(/g=([0-9a-f-]{36})/i);
   if (m) {
     GID = m[1];
-    const saved = localStorage.getItem('wp-' + GID);
+    const saved = readPass(GID);
     if (saved) {
       PASS = saved;
       loadState().then(() => show('group')).catch(() => show('pass'));
