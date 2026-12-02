@@ -167,6 +167,15 @@
       </div>
     </div>
 
+    <!-- Muse連携 -->
+    <div class="card">
+      <h2>Museに記録してもらう</h2>
+      <div class="hint">メンバーが自分の Muse に話しかけて記録できるようにする設定です。下のボタンで「Museへの指示文」をコピーして、自分の Muse とのチャットに貼ってください。<br>合言葉は指示文に含まれていません。貼ったあと、同じチャットで合言葉も伝えてください（長期メモリに保存しないよう、指示文に書いてあります）。</div>
+      <button class="btn btn-sub" id="claude-copy-btn" type="button">Museへの指示文をコピー</button>
+      <div class="hint" id="claude-copy-status"></div>
+      <textarea id="claude-text" readonly style="display:none;width:100%;height:180px;margin-top:8px;font-size:12px"></textarea>
+    </div>
+
     <!-- メンバー -->
     <div id="pane-mem" style="display:none">
       <div class="card">
@@ -528,6 +537,39 @@ document.getElementById('st-btn').onclick = async () => {
     document.getElementById('st-amount').value = '';
     await loadState();
   } catch (err) { showErr(err.message); }
+};
+
+// Muse連携：指示文の生成とコピー
+function claudeInstructions() {
+  const members = STATE.members.map(m => '- ' + m.name + ' = ' + m.id).join('\n');
+  return '割り勘アプリ「' + STATE.group.name + '」の記録をお願いします。\n\n' +
+    '【接続情報】\n' +
+    '- Supabase URL: ' + CFG.SUPABASE_URL + '\n' +
+    '- Publishable key（公開前提のキー）: ' + CFG.SUPABASE_ANON_KEY + '\n' +
+    '- group_id: ' + GID + '\n' +
+    '- メンバー:\n' + members + '\n' +
+    '- 合言葉は私がこのチャットで伝えたものだけを使ってください。長期メモリには保存しないでください。\n\n' +
+    '【記録方法】RESTのRPCをPOSTで呼んでください。\n' +
+    'エンドポイント: ' + CFG.SUPABASE_URL + '/rest/v1/rpc/<関数名>\n' +
+    'ヘッダー: apikey と Authorization: Bearer に上記キーを入れる\n' +
+    '- 状態取得: group_state {p_group_id, p_passcode}\n' +
+    '- 立て替え追加: add_expense {p_group_id, p_passcode, p_payer_id, p_title, p_amount, p_member_ids}（均等割り）\n' +
+    '- 精算の記録: add_settlement {p_group_id, p_passcode, p_from_id, p_to_id, p_amount}\n' +
+    '戻り値は {ok:true, data:...} 形式です。ok:false のときは error の内容を確認してください。\n\n' +
+    '【守ってほしいこと】\n' +
+    '- 合言葉を間違えると失敗回数が数えられ、10回でグループ全体が15分ロックされます。2〜3回失敗したら推測で繰り返さず、私に確認してください\n' +
+    '- 「○○の分」と言ったら割り勘対象はその人だけ、「全員」なら全員です。聞き取りが曖昧なときは推測で記録せず、選択肢で確認してください\n' +
+    '- 金額は1〜99,999,999円、内容は100文字までです\n' +
+    '- 書き込んだら group_state で読み返して、内容と残高への影響を報告してください\n' +
+    '- 合言葉の変更（change_passcode）は勝手にしないでください';
+}
+document.getElementById('claude-copy-btn').onclick = async () => {
+  const ta = document.getElementById('claude-text');
+  const st = document.getElementById('claude-copy-status');
+  ta.value = claudeInstructions();
+  ta.style.display = 'block';
+  try { await navigator.clipboard.writeText(ta.value); st.textContent = 'コピーしました。自分の Muse とのチャットに貼って、合言葉も伝えてください。'; }
+  catch { ta.select(); document.execCommand('copy'); st.textContent = 'コピーしました（うまくいかない場合は、表示された文章を長押しでコピーしてください）。'; }
 };
 
 // 共有リンクコピー
