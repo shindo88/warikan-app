@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SQLコピー用ページ</title>
+<style>body{font-family:system-ui,sans-serif;margin:16px;background:#f7f7f5;color:#1c1917}
+button{background:#0f766e;color:#fff;border:0;border-radius:10px;padding:14px 20px;font-size:17px;width:100%}
+textarea{width:100%;height:50vh;margin-top:12px;font-size:12px}
+.hint{font-size:14px;color:#57534e;line-height:1.7}</style></head><body>
+<h1 style="font-size:19px">セキュリティ修正SQL（第2弾）</h1>
+<p class="hint">1. 下のボタンを押すとSQL全部がコピーされます<br>2. SupabaseのSQL Editorを開いて、貼り付けて Run を押してください</p>
+<button id="b" type="button">SQLを全部コピーする</button>
+<div class="hint" id="s" style="margin-top:8px"></div>
+<textarea id="t" readonly>create or replace function _err(p_error text, p_message text)
+returns jsonb
+language sql
+set search_path = public, extensions
+as $$
+  select jsonb_build_object('ok', false, 'error', p_error, 'message', p_message);
+$$;
+revoke execute on function _err(text, text) from public, anon, authenticated;
+
+-- ============ 2. RPCの実行権限を anon 直接許可だけにする ============
+revoke execute on function create_group(text, text) from public, authenticated;
+revoke execute on function group_state(uuid, text) from public, authenticated;
+revoke execute on function add_member(uuid, text, text) from public, authenticated;
+revoke execute on function rename_member(uuid, text, uuid, text) from public, authenticated;
+revoke execute on function add_expense(uuid, text, uuid, text, integer, uuid[]) from public, authenticated;
+revoke execute on function update_expense(uuid, text, uuid, uuid, text, integer, uuid[]) from public, authenticated;
+revoke execute on function delete_expense(uuid, text, uuid) from public, authenticated;
+revoke execute on function add_settlement(uuid, text, uuid, uuid, integer) from public, authenticated;
+revoke execute on function delete_settlement(uuid, text, uuid) from public, authenticated;
+revoke execute on function change_passcode(uuid, text, text) from public, authenticated;
+
+grant execute on function create_group(text, text) to anon;
+grant execute on function group_state(uuid, text) to anon;
+grant execute on function add_member(uuid, text, text) to anon;
+grant execute on function rename_member(uuid, text, uuid, text) to anon;
+grant execute on function add_expense(uuid, text, uuid, text, integer, uuid[]) to anon;
+grant execute on function update_expense(uuid, text, uuid, uuid, text, integer, uuid[]) to anon;
+grant execute on function delete_expense(uuid, text, uuid) to anon;
+grant execute on function add_settlement(uuid, text, uuid, uuid, integer) to anon;
+grant execute on function delete_settlement(uuid, text, uuid) to anon;
+grant execute on function change_passcode(uuid, text, text) to anon;
+</textarea>
+<script>
+document.getElementById('b').onclick = async () => {
+  const t = document.getElementById('t');
+  try { await navigator.clipboard.writeText(t.value); }
+  catch (e) { t.select(); document.execCommand('copy'); }
+  document.getElementById('s').textContent = 'コピーしました。SQL Editorに貼り付けてください。';
+};
+</script></body></html>
